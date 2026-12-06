@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mini_tricount_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tricount_user
+      POSTGRES_PASSWORD: dev_local_password_123
+      POSTGRES_DB: mini_tricount
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tricount_user -d mini_tricount"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

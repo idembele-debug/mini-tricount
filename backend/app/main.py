@@ -4,9 +4,7 @@ from fastapi.responses import JSONResponse
 from app.core.config import settings
 from app.core.database import Base, engine
 import app.models.models
-from app.api.routes import auth
-
-
+from app.api.routes import auth, expenses, groups
 
 Base.metadata.create_all(bind=engine)
 
@@ -28,6 +26,8 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(groups.router)
+app.include_router(expenses.router)
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):

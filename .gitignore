@@ -1,0 +1,44 @@
+# Secrets et configuration locale
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Environnements virtuels Python (tous OS)
+.venv/
+venv/
+env/
+ENV/
+
+# Caches, compilations et tests Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Bases de données et logs locaux
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Multi-OS (macOS, Windows, Linux)
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+
+# Éditeurs et IDE (VS Code, JetBrains/PyCharm, Vim)
+.vscode/
+.idea/
+*.swp
+*.swo

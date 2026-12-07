@@ -5,6 +5,9 @@ from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.models import User
 
+from sqlalchemy import select
+from app.models.models import GroupMember
+
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
@@ -28,3 +31,22 @@ def get_current_user(
     if user is None:
         raise auth_error
     return user
+
+# Verifie si l'utilisateur actuel est membre du groupe spécifié
+def verify_group_member(
+    group_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> GroupMember:
+    membership = db.scalar(
+        select(GroupMember).where(
+            GroupMember.group_id == group_id,
+            GroupMember.user_id == current_user.id,
+        )
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accès refusé : vous n'êtes pas membre de ce groupe.",
+        )
+    return membership

@@ -30,6 +30,7 @@ class Group(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     invite_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="MAD")
     created_by: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )

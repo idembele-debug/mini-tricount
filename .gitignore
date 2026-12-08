@@ -42,3 +42,14 @@ Desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Node / React / Expo (Web & Mobile)
+node_modules/
+dist/
+build/
+.expo/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision

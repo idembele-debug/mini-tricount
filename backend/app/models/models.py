@@ -26,11 +26,17 @@ class User(Base):
 
 class Group(Base):
     __tablename__ = "groups"
+    __table_args__ = (
+        CheckConstraint("length(currency) = 3", name="ck_groups_currency_len"),
+        CheckConstraint("currency = upper(currency)", name="ck_groups_currency_upper"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     invite_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
-    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="MAD")
+    currency: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="MAD", server_default="'MAD'"
+    )
     created_by: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )

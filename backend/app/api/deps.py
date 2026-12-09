@@ -1,12 +1,10 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_access_token
-from app.models.models import User
-
-from sqlalchemy import select
-from app.models.models import GroupMember
+from app.models.models import GroupMember, User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

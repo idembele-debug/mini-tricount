@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -24,15 +25,23 @@ def register(payload: UserRegister, db: Session = Depends(get_db)):
         name=payload.name,
     )
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un compte existe déjà avec cet email.",
+        )
     db.refresh(user)
     return user
 
 @router.post("/login", response_model=TokenOut)
 def login(payload: UserLogin, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == payload.email))
-    # Message générique volontaire (OWASP A07 : pas d'énumération d'emails)
-    if user is None or not verify_password(payload.password, user.password_hash):
+    # Toujours vérifier un hash (réel ou factice) : pas d'oracle temporel ni d'énumération d'emails.
+    password_ok = verify_password(payload.password, user.password_hash if user else None)
+    if user is None or not password_ok:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email ou mot de passe incorrect.",

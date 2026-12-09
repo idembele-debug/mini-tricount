@@ -62,5 +62,6 @@ class TransferOut(BaseModel):
 
 class GroupBalancesOut(BaseModel):
     group_id: int
+    currency: str
     balances: list[MemberBalanceOut]
     transfers: list[TransferOut]

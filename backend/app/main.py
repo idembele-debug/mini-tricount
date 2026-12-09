@@ -1,12 +1,38 @@
-from fastapi import FastAPI, Request
+import logging
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import inspect, text
+from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.core.config import settings
-from app.core.database import Base, engine
+from app.core.database import Base, engine, get_db
 import app.models.models
 from app.api.routes import auth, expenses, groups
 
+logger = logging.getLogger("mini_tricount")
+
+def _ensure_currency_column() -> None:
+    # create_all ne migre pas une table déjà créée avant l'ajout de currency.
+    inspector = inspect(engine)
+    if not inspector.has_table("groups"):
+        return
+    columns = {column["name"] for column in inspector.get_columns("groups")}
+    if "currency" in columns:
+        return
+    with engine.begin() as connection:
+        connection.execute(
+            text("ALTER TABLE groups ADD COLUMN currency VARCHAR(10) NOT NULL DEFAULT 'MAD'")
+        )
+
+
 Base.metadata.create_all(bind=engine)
+_ensure_currency_column()
 
 is_prod = settings.ENVIRONMENT == "production"
 
@@ -29,13 +55,31 @@ app.include_router(auth.router)
 app.include_router(groups.router)
 app.include_router(expenses.router)
 
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
+    if isinstance(exc, StarletteHTTPException):
+        return await http_exception_handler(request, exc)
+    if isinstance(exc, RequestValidationError):
+        return await request_validation_exception_handler(request, exc)
+    logger.exception("Erreur non gérée sur %s", request.url.path)
     return JSONResponse(
         status_code=500,
         content={"detail": "Une erreur interne est survenue."},
     )
 
+
 @app.get("/health")
-def health_check():
+def health_check(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
     return {"status": "ok"}

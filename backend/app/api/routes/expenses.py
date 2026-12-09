@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user, verify_group_member
 from app.core.database import get_db
@@ -55,9 +56,26 @@ def create_expense(
             )
         )
 
-    db.commit()
-    db.refresh(expense)
-    return expense
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La dépense ne respecte pas les contraintes du groupe.",
+        )
+
+    created = db.scalar(
+        select(Expense)
+        .options(selectinload(Expense.splits))
+        .where(Expense.id == expense.id)
+    )
+    if created is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Une erreur interne est survenue.",
+        )
+    return created
 
 @router.get("/expenses", response_model=list[ExpenseOut])
 def list_expenses(

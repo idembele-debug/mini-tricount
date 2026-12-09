@@ -1,17 +1,5 @@
 import jwt
-
-def register_and_login(client, email: str, name: str, password: str = "MotDePasseSolide123!") -> tuple[int, str]:
-    reg = client.post("/auth/register", json={"email": email, "name": name, "password": password})
-    assert reg.status_code == 201
-    data = reg.json()
-    assert "password_hash" not in data  # Jamais de fuite du hash
-
-    login = client.post("/auth/login", json={"email": email, "password": password})
-    assert login.status_code == 200
-    return data["id"], login.json()["access_token"]
-
-def auth_header(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
+from tests.helpers import auth_header, register_and_login
 
 def test_amadou_issa_scenario_balances(client):
     amadou_id, amadou_token = register_and_login(client, "amadou@test.com", "Amadou")
@@ -71,6 +59,7 @@ def test_amadou_issa_scenario_balances(client):
     body = bal.json()
 
     balances_by_id = {b["user_id"]: b["net_cents"] for b in body["balances"]}
+    assert body["currency"] == "MAD"
     assert balances_by_id[amadou_id] == 7500
     assert balances_by_id[issa_id] == -7500
     assert body["transfers"] == [
@@ -171,5 +160,24 @@ def test_owasp_a07_jwt_tampering_and_extra_fields_blocked(client):
 
     # Token falsifié avec alg="none"
     forged_token = jwt.encode({"sub": "1", "type": "access"}, key="", algorithm="none")
-    assert client.get("/auth/me", headers=auth_header(forged_token)).status_code == 401
-    assert client.get("/auth/me").status_code == 401
+    forged = client.get("/auth/me", headers=auth_header(forged_token))
+    anonymous = client.get("/auth/me")
+    assert forged.status_code == 401
+    assert anonymous.status_code == 401
+    assert forged.json()["detail"] == "Token invalide ou expiré."
+    assert anonymous.json()["detail"] == "Token invalide ou expiré."
+
+
+def test_owasp_a07_login_errors_do_not_reveal_existing_emails(client):
+    register_and_login(client, "amadou@test.com", "Amadou")
+    unknown = client.post(
+        "/auth/login",
+        json={"email": "nobody@test.com", "password": "MotDePasseSolide123!"},
+    )
+    wrong = client.post(
+        "/auth/login",
+        json={"email": "amadou@test.com", "password": "mauvais-mot-de-passe"},
+    )
+    assert unknown.status_code == 401
+    assert wrong.status_code == 401
+    assert unknown.json()["detail"] == wrong.json()["detail"]

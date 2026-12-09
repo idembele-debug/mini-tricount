@@ -1,0 +1,74 @@
+export interface User {
+  id: number
+  email: string
+  name: string
+  created_at: string
+}
+
+export interface AuthToken {
+  access_token: string
+  token_type: string
+}
+
+export interface Group {
+  id: number
+  name: string
+  invite_code: string
+  currency: string
+  created_by: number
+  created_at: string
+}
+
+export interface GroupMember {
+  user_id: number
+  name: string
+  role: string
+}
+
+export interface GroupDetail extends Group {
+  members: GroupMember[]
+}
+
+export interface Split {
+  user_id: number
+  share_cents: number
+}
+
+export interface Expense {
+  id: number
+  group_id: number
+  created_by: number
+  paid_by: number
+  title: string
+  amount_cents: number
+  created_at: string
+  splits: Split[]
+}
+
+export interface MemberBalance {
+  user_id: number
+  name: string
+  net_cents: number
+}
+
+export interface Transfer {
+  from_user_id: number
+  from_name: string
+  to_user_id: number
+  to_name: string
+  amount_cents: number
+}
+
+export interface GroupBalances {
+  group_id: number
+  currency: string
+  balances: MemberBalance[]
+  transfers: Transfer[]
+}
+
+export interface ExpenseDraft {
+  title: string
+  amount_cents: number
+  paid_by: number
+  splits: Split[]
+}

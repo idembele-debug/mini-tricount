@@ -1,9 +1,16 @@
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
-from app.models.models import Expense, GroupMember, User
+from app.models.models import Expense, Group, GroupMember, User
 from app.schemas.expenses import GroupBalancesOut, MemberBalanceOut, TransferOut
 
 def compute_group_balances(db: Session, group_id: int) -> GroupBalancesOut:
+    group = db.get(Group, group_id)
+    if group is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Groupe introuvable.",
+        )
     # 1. Récupérer les membres du groupe
     member_rows = db.execute(
         select(GroupMember.user_id, User.name)
@@ -61,4 +68,9 @@ def compute_group_balances(db: Session, group_id: int) -> GroupBalancesOut:
         if creditors[j][1] == 0:
             j += 1
 
-    return GroupBalancesOut(group_id=group_id, balances=balances, transfers=transfers)
+    return GroupBalancesOut(
+        group_id=group_id,
+        currency=group.currency,
+        balances=balances,
+        transfers=transfers,
+    )

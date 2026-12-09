@@ -1,0 +1,21 @@
+:root {
+  color-scheme: light;
+  --bg: #f3efe6;
+  --bg-accent: #e7f3f1;
+  --surface: #fffdf8;
+  --ink: #1c1915;
+  --muted: #6d645b;
+  --line: #e3d9cc;
+  --accent: #0f6e6b;
+  --accent-ink: #f7fffe;
+  --accent-soft: #d7efec;
+  --danger: #8d2f2a;
+  --danger-soft: #f8e4e1;
+  --positive: #1d6b45;
+  --negative: #8d2f2a;
+  --shadow: 0 16px 40px rgba(58, 42, 24, 0.08);
+  --sans: "Avenir Next", "Segoe UI", sans-serif;
+  --serif: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  --mono: "IBM Plex Mono", "ui-monospace", "SFMono-Regular", Consolas, monospace;
+  --radius: 18px;
+}

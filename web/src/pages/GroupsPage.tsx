@@ -5,6 +5,7 @@ import { useSubmit } from '../hooks/useSubmit.ts'
 import { createGroup, joinGroup } from '../services/api.ts'
 import { formatDate } from '../utils/format.ts'
 import { CURRENCIES, validateGroupName, validateInviteCode } from '../utils/validation.ts'
+import type { Currency } from '../types/index.ts'
 
 type GroupsPageProps = {
   onOpen: (groupId: number) => void
@@ -15,7 +16,7 @@ export default function GroupsPage({ onOpen }: GroupsPageProps) {
   const createForm = useSubmit()
   const joinForm = useSubmit()
   const [name, setName] = useState('')
-  const [currency, setCurrency] = useState<string>(CURRENCIES[0].code)
+  const [currency, setCurrency] = useState<Currency>(CURRENCIES[0].code)
   const [inviteCode, setInviteCode] = useState('')
   const [createError, setCreateError] = useState<string | null>(null)
   const [joinError, setJoinError] = useState<string | null>(null)
@@ -73,7 +74,7 @@ export default function GroupsPage({ onOpen }: GroupsPageProps) {
           </label>
           <label className="field">
             <span>Devise</span>
-            <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+            <select value={currency} onChange={(event) => setCurrency(event.target.value as Currency)}>
               {CURRENCIES.map((item) => (
                 <option key={item.code} value={item.code}>
                   {item.label}

@@ -27,6 +27,7 @@ class User(Base):
 class Group(Base):
     __tablename__ = "groups"
     __table_args__ = (
+        CheckConstraint("currency IN ('MAD', 'EUR', 'USD', 'XOF')", name="ck_groups_currency_supported"),
         CheckConstraint("length(currency) = 3", name="ck_groups_currency_len"),
         CheckConstraint("currency = upper(currency)", name="ck_groups_currency_upper"),
     )

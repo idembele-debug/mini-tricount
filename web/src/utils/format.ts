@@ -1,10 +1,13 @@
 import type { Split } from '../types/index.ts'
+import type { Currency } from '../types/index.ts'
 
-export function formatMoney(cents: number, currency: string): string {
+export function formatMoney(cents: number, currency: Currency): string {
   try {
     return new Intl.NumberFormat('fr-FR', {
       style: 'currency',
       currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(cents / 100)
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`

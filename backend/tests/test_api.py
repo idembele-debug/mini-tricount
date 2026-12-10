@@ -45,18 +45,35 @@ def test_group_currency_is_stored_and_returned(client):
     assert listed.json()[0]["currency"] == "EUR"
 
 
-def test_group_currency_defaults_to_mad_and_rejects_unknown_codes(client):
+def test_group_currency_supports_only_mad_eur_usd_xof(client):
     _, token = register_and_login(client, "amadou@test.com", "Amadou")
     created = client.post("/groups", json={"name": "Coloc"}, headers=auth_header(token))
     assert created.status_code == 201
     assert created.json()["currency"] == "MAD"
 
-    rejected = client.post(
-        "/groups",
-        json={"name": "Crypto", "currency": "BTC"},
-        headers=auth_header(token),
-    )
-    assert rejected.status_code == 422
+    xof_group_id = None
+    for currency in ("MAD", "EUR", "USD", "XOF"):
+        accepted = client.post(
+            "/groups",
+            json={"name": f"Groupe {currency}", "currency": currency.lower()},
+            headers=auth_header(token),
+        )
+        assert accepted.status_code == 201
+        assert accepted.json()["currency"] == currency
+        if currency == "XOF":
+            xof_group_id = accepted.json()["id"]
+
+    assert xof_group_id is not None
+    assert client.get(f"/groups/{xof_group_id}", headers=auth_header(token)).json()["currency"] == "XOF"
+    assert client.get(f"/groups/{xof_group_id}/balances", headers=auth_header(token)).json()["currency"] == "XOF"
+
+    for currency in ("GBP", "CHF", "CAD", "BTC"):
+        rejected = client.post(
+            "/groups",
+            json={"name": f"Refus {currency}", "currency": currency},
+            headers=auth_header(token),
+        )
+        assert rejected.status_code == 422
 
     extra = client.post(
         "/groups",

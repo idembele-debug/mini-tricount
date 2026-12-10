@@ -1,3 +1,5 @@
+export type Currency = 'MAD' | 'EUR' | 'USD' | 'XOF'
+
 export interface User {
   id: number
   email: string
@@ -14,7 +16,7 @@ export interface Group {
   id: number
   name: string
   invite_code: string
-  currency: string
+  currency: Currency
   created_by: number
   created_at: string
 }
@@ -69,7 +71,7 @@ export interface Transfer {
 
 export interface GroupBalances {
   group_id: number
-  currency: string
+  currency: Currency
   balances: MemberBalance[]
   transfers: Transfer[]
 }

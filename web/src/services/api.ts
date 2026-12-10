@@ -1,5 +1,6 @@
 import type {
   AuthToken,
+  Currency,
   Expense,
   ExpenseDraft,
   Group,
@@ -127,7 +128,7 @@ export function listGroups(): Promise<Group[]> {
   return request<Group[]>('/groups')
 }
 
-export function createGroup(name: string, currency: string): Promise<Group> {
+export function createGroup(name: string, currency: Currency): Promise<Group> {
   return request<Group>('/groups', {
     method: 'POST',
     body: JSON.stringify({ name, currency }),

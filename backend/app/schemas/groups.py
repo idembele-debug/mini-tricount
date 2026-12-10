@@ -1,7 +1,7 @@
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ALLOWED_CURRENCIES = frozenset({"MAD", "EUR", "USD", "GBP", "CHF", "CAD"})
+ALLOWED_CURRENCIES = frozenset({"MAD", "EUR", "USD", "XOF"})
 
 
 class GroupCreate(BaseModel):
@@ -26,7 +26,7 @@ class GroupCreate(BaseModel):
         code = value.strip().upper()
         if code not in ALLOWED_CURRENCIES:
             raise ValueError(
-                "Devise non prise en charge. Utilisez MAD, EUR, USD, GBP, CHF ou CAD."
+                "Devise non prise en charge. Utilisez MAD, EUR, USD ou XOF."
             )
         return code
 

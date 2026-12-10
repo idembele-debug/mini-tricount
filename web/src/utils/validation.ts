@@ -2,9 +2,7 @@ export const CURRENCIES = [
   { code: 'MAD', label: 'Dirham marocain (MAD)' },
   { code: 'EUR', label: 'Euro (EUR)' },
   { code: 'USD', label: 'Dollar US (USD)' },
-  { code: 'GBP', label: 'Livre sterling (GBP)' },
-  { code: 'CHF', label: 'Franc suisse (CHF)' },
-  { code: 'CAD', label: 'Dollar canadien (CAD)' },
+  { code: 'XOF', label: 'Franc CFA d’Afrique de l’Ouest (XOF)' },
 ] as const
 
 export function validateEmail(value: string): string | null {

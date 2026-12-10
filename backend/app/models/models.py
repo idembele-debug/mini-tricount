@@ -103,6 +103,9 @@ class Expense(Base):
     splits: Mapped[list["ExpenseSplit"]] = relationship(
         back_populates="expense", cascade="all, delete-orphan"
     )
+    aids: Mapped[list["ExpenseAid"]] = relationship(
+        back_populates="expense", cascade="all, delete-orphan"
+    )
 
 class ExpenseSplit(Base):
     __tablename__ = "expense_splits"
@@ -119,3 +122,21 @@ class ExpenseSplit(Base):
     share_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
     expense: Mapped["Expense"] = relationship(back_populates="splits")
+
+
+class ExpenseAid(Base):
+    """A member's contribution to another member's share of an expense."""
+
+    __tablename__ = "expense_aids"
+    __table_args__ = (
+        CheckConstraint("helper_id != beneficiary_id", name="ck_expense_aids_distinct_members"),
+        CheckConstraint("amount_cents > 0", name="ck_expense_aids_amount_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id", ondelete="CASCADE"), index=True)
+    helper_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    beneficiary_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    expense: Mapped["Expense"] = relationship(back_populates="aids")

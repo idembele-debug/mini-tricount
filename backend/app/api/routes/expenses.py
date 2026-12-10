@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user, verify_group_member
 from app.core.database import get_db
-from app.models.models import Expense, ExpenseSplit, GroupMember, User
+from app.models.models import Expense, ExpenseAid, ExpenseSplit, GroupMember, User
 from app.schemas.expenses import ExpenseCreate, ExpenseOut, GroupBalancesOut
 from app.services.balances import compute_group_balances
 
@@ -37,6 +37,21 @@ def create_expense(
                 detail=f"L'utilisateur {split.user_id} n'est pas membre de ce groupe.",
             )
 
+    shares = {split.user_id: split.share_cents for split in payload.splits}
+    aided_by_beneficiary: dict[int, int] = {}
+    for aid in payload.aids:
+        if aid.helper_id not in member_ids or aid.beneficiary_id not in member_ids:
+            raise HTTPException(status_code=400, detail="L’aidant et le bénéficiaire doivent être membres du groupe.")
+        if aid.helper_id == aid.beneficiary_id:
+            raise HTTPException(status_code=400, detail="Un membre ne peut pas s’aider lui-même.")
+        if aid.beneficiary_id not in shares:
+            raise HTTPException(status_code=400, detail="Le bénéficiaire doit participer à la dépense.")
+        aided_by_beneficiary[aid.beneficiary_id] = aided_by_beneficiary.get(aid.beneficiary_id, 0) + aid.amount_cents
+    if any(amount > shares[user_id] for user_id, amount in aided_by_beneficiary.items()):
+        raise HTTPException(status_code=400, detail="Le total des aides ne peut pas dépasser la part due du bénéficiaire.")
+    if sum(aided_by_beneficiary.values()) > payload.amount_cents:
+        raise HTTPException(status_code=400, detail="Le total des aides dépasse le montant de la dépense.")
+
     expense = Expense(
         group_id=group_id,
         created_by=current_user.id,
@@ -56,6 +71,10 @@ def create_expense(
             )
         )
 
+    for aid in payload.aids:
+        db.add(ExpenseAid(expense_id=expense.id, helper_id=aid.helper_id,
+                          beneficiary_id=aid.beneficiary_id, amount_cents=aid.amount_cents))
+
     try:
         db.commit()
     except IntegrityError:
@@ -67,7 +86,7 @@ def create_expense(
 
     created = db.scalar(
         select(Expense)
-        .options(selectinload(Expense.splits))
+        .options(selectinload(Expense.splits), selectinload(Expense.aids))
         .where(Expense.id == expense.id)
     )
     if created is None:
@@ -85,7 +104,7 @@ def list_expenses(
 ):
     stmt = (
         select(Expense)
-        .options(selectinload(Expense.splits))
+        .options(selectinload(Expense.splits), selectinload(Expense.aids))
         .where(Expense.group_id == group_id)
         .order_by(Expense.created_at.desc())
     )
@@ -117,7 +136,7 @@ def delete_expense(
     db.delete(expense)
     db.commit()
 
-@router.get("/balances", response_model=GroupBalancesOut)
+@router.get("/balances", response_model=GroupBalancesOut, response_model_exclude_defaults=True)
 def get_group_balances(
     group_id: int,
     membership: GroupMember = Depends(verify_group_member),

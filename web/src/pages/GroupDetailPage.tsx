@@ -109,7 +109,7 @@ export default function GroupDetailPage({
                     <div>
                       <h3>{expense.title}</h3>
                       <p className="muted">
-                        Payé par {memberName(group.members, expense.paid_by)} · {formatDate(expense.created_at)}
+                        Payé par {memberName(group.members, expense.paid_by)} ({formatMoney(expense.amount_cents - expense.aids.reduce((sum, aid) => sum + aid.amount_cents, 0), currency)}) · {formatDate(expense.created_at)}
                       </p>
                     </div>
                     <strong>{formatMoney(expense.amount_cents, currency)}</strong>
@@ -122,6 +122,19 @@ export default function GroupDetailPage({
                       </li>
                     ))}
                   </ul>
+                  {expense.aids.length > 0 && (
+                    <div className="card stack">
+                      <h4>Aides enregistrées</h4>
+                      <ul className="splits">
+                        {expense.aids.map((aid, index) => (
+                          <li key={`${aid.helper_id}-${aid.beneficiary_id}-${index}`}>
+                            <span>{memberName(group.members, aid.helper_id)} a aidé {memberName(group.members, aid.beneficiary_id)}</span>
+                            <span>{formatMoney(aid.amount_cents, currency)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {canDelete && (
                     <button
                       type="button"
@@ -172,6 +185,7 @@ export default function GroupDetailPage({
               <ul className="transfers">
                 {balances.transfers.map((transfer) => (
                   <li key={`${transfer.from_user_id}-${transfer.to_user_id}-${transfer.amount_cents}`}>
+                    {transfer.is_aid_repayment && <span className="badge">Remboursement d’aide · </span>}
                     <strong>{transfer.from_name}</strong> doit {formatMoney(transfer.amount_cents, balanceCurrency)} à{' '}
                     <strong>{transfer.to_name}</strong>
                   </li>

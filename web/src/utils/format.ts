@@ -30,7 +30,7 @@ export function parseAmountToCents(input: string): number | null {
 }
 
 export function equalSplits(amountCents: number, userIds: number[]): Split[] {
-  if (userIds.length === 0 || amountCents <= 0) return []
+  if (userIds.length === 0 || amountCents <= 0 || amountCents < userIds.length) return []
   const base = Math.floor(amountCents / userIds.length)
   let remainder = amountCents % userIds.length
   return userIds

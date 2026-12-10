@@ -18,6 +18,9 @@ export function collectSplits(
   }
 
   if (mode === 'equal') {
+    if (amountCents < selectedIds.length) {
+      return { splits: [], error: 'Le montant en centimes doit couvrir chaque participant. Réduisez le nombre de participants ou utilisez des montants libres.' }
+    }
     const splits = equalSplits(amountCents, selectedIds)
     if (splits.length === 0) {
       return { splits, error: 'Choisissez au moins un participant.' }

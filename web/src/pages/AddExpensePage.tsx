@@ -4,6 +4,7 @@ import { useGroup } from '../hooks/useGroupWorkspace.ts'
 import { useSubmit } from '../hooks/useSubmit.ts'
 import { createExpense } from '../services/api.ts'
 import type { GroupDetail } from '../types/index.ts'
+import type { ExpenseAid } from '../types/index.ts'
 import { formatMoney, parseAmountToCents } from '../utils/format.ts'
 import { collectSplits } from '../utils/splits.ts'
 import { validateTitle } from '../utils/validation.ts'
@@ -31,6 +32,7 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
   const [selected, setSelected] = useState<number[]>(() => group.members.map((member) => member.user_id))
   const [mode, setMode] = useState<'equal' | 'custom'>('equal')
   const [customAmounts, setCustomAmounts] = useState<Record<number, string>>({})
+  const [aids, setAids] = useState<ExpenseAid[]>([])
   const [formError, setFormError] = useState<string | null>(null)
 
   const currency = group.currency
@@ -65,6 +67,22 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
       setFormError(draft.error ?? 'Choisissez au moins un participant.')
       return
     }
+    const dueByMember = new Map(draft.splits.map((split) => [split.user_id, split.share_cents]))
+    const aidedTotals = new Map<number, number>()
+    const aidPairs = new Set<string>()
+    for (const aid of aids) {
+      const pair = `${aid.helper_id}:${aid.beneficiary_id}`
+      if (!aid.amount_cents || aid.helper_id === aid.beneficiary_id || aidPairs.has(pair) || !dueByMember.has(aid.beneficiary_id)) {
+        setFormError('Chaque aide doit avoir un montant positif, un aidant et un bénéficiaire distincts participant à la dépense.')
+        return
+      }
+      aidPairs.add(pair)
+      aidedTotals.set(aid.beneficiary_id, (aidedTotals.get(aid.beneficiary_id) ?? 0) + aid.amount_cents)
+    }
+    if ([...aidedTotals].some(([userId, total]) => total > (dueByMember.get(userId) ?? 0))) {
+      setFormError('Les aides ne peuvent pas dépasser la part due du bénéficiaire.')
+      return
+    }
     setFormError(null)
     await submit.run(async () => {
       await createExpense(group.id, {
@@ -72,6 +90,7 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
         amount_cents: amountCents,
         paid_by: paidBy,
         splits: draft.splits,
+        aids,
       })
       onCreated()
     })
@@ -180,6 +199,19 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
           )}
         </div>
       )}
+      <section className="card stack">
+        <h2>Aide d’un membre</h2>
+        <p className="muted">L’aidant avance ce montant pour le bénéficiaire. Celui-ci le lui remboursera.</p>
+        {aids.map((aid, index) => (
+          <div className="split-forms" key={index}>
+            <label className="field"><span>Aidant</span><select value={aid.helper_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, helper_id: Number(event.target.value) } : row))}>{group.members.map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
+            <label className="field"><span>Bénéficiaire</span><select value={aid.beneficiary_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, beneficiary_id: Number(event.target.value) } : row))}>{group.members.filter((member) => member.user_id !== aid.helper_id).map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
+            <label className="field"><span>Montant ({currency})</span><input inputMode="decimal" value={aid.amount_cents ? (aid.amount_cents / 100).toFixed(2) : ''} onChange={(event) => { const cents = parseAmountToCents(event.target.value); setAids((rows) => rows.map((row, i) => i === index ? { ...row, amount_cents: cents ?? 0 } : row)) }} /></label>
+            <button type="button" className="btn ghost" onClick={() => setAids((rows) => rows.filter((_, i) => i !== index))}>Retirer</button>
+          </div>
+        ))}
+        <button type="button" className="btn secondary" disabled={group.members.length < 2} onClick={() => { const helper = group.members.find((member) => member.user_id !== paidBy)?.user_id ?? group.members[0].user_id; const beneficiary = group.members.find((member) => member.user_id !== helper)?.user_id ?? helper; setAids((rows) => [...rows, { helper_id: helper, beneficiary_id: beneficiary, amount_cents: 0 }]) }}>Ajouter une aide</button>
+      </section>
       {(formError ?? submit.error ?? draft.error) && (
         <p className="banner error" role="alert">
           {formError ?? submit.error ?? draft.error}

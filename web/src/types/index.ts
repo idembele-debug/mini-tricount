@@ -34,6 +34,12 @@ export interface Split {
   share_cents: number
 }
 
+export interface ExpenseAid {
+  helper_id: number
+  beneficiary_id: number
+  amount_cents: number
+}
+
 export interface Expense {
   id: number
   group_id: number
@@ -43,6 +49,7 @@ export interface Expense {
   amount_cents: number
   created_at: string
   splits: Split[]
+  aids: ExpenseAid[]
 }
 
 export interface MemberBalance {
@@ -57,6 +64,7 @@ export interface Transfer {
   to_user_id: number
   to_name: string
   amount_cents: number
+  is_aid_repayment?: boolean
 }
 
 export interface GroupBalances {
@@ -71,4 +79,5 @@ export interface ExpenseDraft {
   amount_cents: number
   paid_by: number
   splits: Split[]
+  aids: ExpenseAid[]
 }

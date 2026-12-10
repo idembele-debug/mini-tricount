@@ -7,6 +7,13 @@ class SplitIn(BaseModel):
     user_id: int = Field(gt=0)
     share_cents: int = Field(gt=0, le=100_000_000)
 
+
+class ExpenseAidIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    helper_id: int = Field(gt=0)
+    beneficiary_id: int = Field(gt=0)
+    amount_cents: int = Field(gt=0, le=100_000_000)
+
 class ExpenseCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -14,6 +21,7 @@ class ExpenseCreate(BaseModel):
     amount_cents: int = Field(gt=0, le=100_000_000)
     paid_by: int = Field(gt=0)
     splits: list[SplitIn] = Field(min_length=1)
+    aids: list[ExpenseAidIn] = Field(default_factory=list)
 
     @field_validator("title")
     @classmethod
@@ -30,12 +38,22 @@ class ExpenseCreate(BaseModel):
             raise ValueError("Un participant ne peut pas apparaître deux fois dans les parts.")
         if sum(s.share_cents for s in self.splits) != self.amount_cents:
             raise ValueError("La somme des parts doit être exactement égale au montant total.")
+        aid_pairs = [(aid.helper_id, aid.beneficiary_id) for aid in self.aids]
+        if len(aid_pairs) != len(set(aid_pairs)):
+            raise ValueError("Une aide par paire aidant/bénéficiaire est autorisée.")
         return self
 
 class SplitOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     user_id: int
     share_cents: int
+
+
+class ExpenseAidOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    helper_id: int
+    beneficiary_id: int
+    amount_cents: int
 
 class ExpenseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -47,6 +65,7 @@ class ExpenseOut(BaseModel):
     amount_cents: int
     created_at: datetime
     splits: list[SplitOut]
+    aids: list[ExpenseAidOut] = Field(default_factory=list)
 
 class MemberBalanceOut(BaseModel):
     user_id: int
@@ -59,6 +78,7 @@ class TransferOut(BaseModel):
     to_user_id: int
     to_name: str
     amount_cents: int
+    is_aid_repayment: bool = False
 
 class GroupBalancesOut(BaseModel):
     group_id: int

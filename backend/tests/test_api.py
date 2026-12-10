@@ -172,6 +172,70 @@ def test_shared_expense_proposes_transfers_in_group_currency(client):
     assert transfers == {(issa_id, amadou_id, 100), (lina_id, amadou_id, 100)}
 
 
+def test_expense_aid_is_traced_and_settled_without_double_counting(client):
+    amadou_id, amadou_token = register_and_login(client, "aid-amadou@test.com", "Amadou")
+    issa_id, _ = register_and_login(client, "aid-issa@test.com", "Issa")
+    lina_id, _ = register_and_login(client, "aid-lina@test.com", "Lina")
+    group = client.post("/groups", json={"name": "Resto"}, headers=auth_header(amadou_token)).json()
+    for email, name in [("aid-issa@test.com", "Issa"), ("aid-lina@test.com", "Lina")]:
+        token = client.post("/auth/login", json={"email": email, "password": "MotDePasseSolide123!"}).json()["access_token"]
+        assert client.post("/groups/join", json={"invite_code": group["invite_code"]}, headers=auth_header(token)).status_code == 200
+
+    created = client.post(f"/groups/{group['id']}/expenses", headers=auth_header(amadou_token), json={
+        "title": "Addition", "amount_cents": 39900, "paid_by": amadou_id,
+        "splits": [
+            {"user_id": amadou_id, "share_cents": 13300},
+            {"user_id": issa_id, "share_cents": 13300},
+            {"user_id": lina_id, "share_cents": 13300},
+        ],
+        "aids": [{"helper_id": lina_id, "beneficiary_id": issa_id, "amount_cents": 3300}],
+    })
+    assert created.status_code == 201
+    assert created.json()["aids"] == [{"helper_id": lina_id, "beneficiary_id": issa_id, "amount_cents": 3300}]
+
+    result = client.get(f"/groups/{group['id']}/balances", headers=auth_header(amadou_token)).json()
+    nets = {row["user_id"]: row["net_cents"] for row in result["balances"]}
+    assert nets == {amadou_id: 23300, issa_id: -13300, lina_id: -10000}
+    assert sum(nets.values()) == 0
+    assert result["transfers"] == [
+        {"from_user_id": issa_id, "from_name": "Issa", "to_user_id": lina_id, "to_name": "Lina", "amount_cents": 3300, "is_aid_repayment": True},
+        {"from_user_id": lina_id, "from_name": "Lina", "to_user_id": amadou_id, "to_name": "Amadou", "amount_cents": 13300},
+        {"from_user_id": issa_id, "from_name": "Issa", "to_user_id": amadou_id, "to_name": "Amadou", "amount_cents": 10000},
+    ]
+
+
+def test_expense_aid_cannot_exceed_beneficiary_share_or_use_outsider(client):
+    user_id, token = register_and_login(client, "aid-owner@test.com", "Owner")
+    member_id, member_token = register_and_login(client, "aid-member@test.com", "Member")
+    outsider_id, _ = register_and_login(client, "aid-outsider@test.com", "Outsider")
+    group = client.post("/groups", json={"name": "Groupe"}, headers=auth_header(token)).json()
+    client.post("/groups/join", json={"invite_code": group["invite_code"]}, headers=auth_header(member_token))
+    base = {"title": "Test", "amount_cents": 100, "paid_by": user_id,
+            "splits": [{"user_id": user_id, "share_cents": 50}, {"user_id": member_id, "share_cents": 50}]}
+    over = client.post(f"/groups/{group['id']}/expenses", headers=auth_header(token), json={**base, "aids": [{"helper_id": user_id, "beneficiary_id": member_id, "amount_cents": 51}]})
+    outsider = client.post(f"/groups/{group['id']}/expenses", headers=auth_header(token), json={**base, "aids": [{"helper_id": outsider_id, "beneficiary_id": member_id, "amount_cents": 10}]})
+    assert over.status_code == 400
+    assert outsider.status_code == 400
+
+
+def test_one_cent_equal_split_is_exact_and_rejects_zero_cent_participant(client):
+    user_id, token = register_and_login(client, "cents-owner@test.com", "Owner")
+    member_id, member_token = register_and_login(client, "cents-member@test.com", "Member")
+    group = client.post("/groups", json={"name": "Centimes"}, headers=auth_header(token)).json()
+    client.post("/groups/join", json={"invite_code": group["invite_code"]}, headers=auth_header(member_token))
+    rejected = client.post(f"/groups/{group['id']}/expenses", headers=auth_header(token), json={
+        "title": "Un centime", "amount_cents": 1, "paid_by": user_id,
+        "splits": [{"user_id": user_id, "share_cents": 1}, {"user_id": member_id, "share_cents": 0}],
+    })
+    accepted = client.post(f"/groups/{group['id']}/expenses", headers=auth_header(token), json={
+        "title": "Un centime", "amount_cents": 1, "paid_by": user_id,
+        "splits": [{"user_id": user_id, "share_cents": 1}],
+    })
+    assert rejected.status_code == 422
+    assert accepted.status_code == 201
+    assert sum(split["share_cents"] for split in accepted.json()["splits"]) == 1
+
+
 def test_groups_require_authentication(client):
     assert client.get("/groups").status_code == 401
     assert client.post("/groups", json={"name": "Seul"}).status_code == 401

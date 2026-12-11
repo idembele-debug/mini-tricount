@@ -42,16 +42,21 @@ export interface ExpenseAid {
   amount_cents: number
 }
 
+export interface ExpenseContribution {
+  user_id: number
+  amount_cents: number
+}
+
 export interface Expense {
   id: number
   group_id: number
   created_by: number
-  paid_by: number
   title: string
   amount_cents: number
   created_at: string
   splits: Split[]
   aids: ExpenseAid[]
+  contributions: ExpenseContribution[]
 }
 
 export interface MemberBalance {
@@ -79,7 +84,7 @@ export interface GroupBalances {
 export interface ExpenseDraft {
   title: string
   amount_cents: number
-  paid_by: number
   splits: Split[]
   aids: ExpenseAid[]
+  contributions: ExpenseContribution[]
 }

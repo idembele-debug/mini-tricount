@@ -109,7 +109,7 @@ export default function GroupDetailPage({
                     <div>
                       <h3>{expense.title}</h3>
                       <p className="muted">
-                        Payé par {memberName(group.members, expense.paid_by)} ({formatMoney(expense.amount_cents - expense.aids.reduce((sum, aid) => sum + aid.amount_cents, 0), currency)}) · {formatDate(expense.created_at)}
+                        {formatDate(expense.created_at)}
                       </p>
                     </div>
                     <strong>{formatMoney(expense.amount_cents, currency)}</strong>
@@ -122,13 +122,23 @@ export default function GroupDetailPage({
                       </li>
                     ))}
                   </ul>
+                  {expense.contributions.length > 0 && (
+                    <ul className="splits">
+                      {expense.contributions.map((contribution) => (
+                        <li key={contribution.user_id}>
+                          <span>{memberName(group.members, contribution.user_id)} a mis</span>
+                          <span>{formatMoney(contribution.amount_cents, currency)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {expense.aids.length > 0 && (
                     <div className="card stack">
                       <h4>Aides enregistrées</h4>
                       <ul className="splits">
                         {expense.aids.map((aid, index) => (
                           <li key={`${aid.helper_id}-${aid.beneficiary_id}-${index}`}>
-                            <span>{memberName(group.members, aid.helper_id)} a aidé {memberName(group.members, aid.beneficiary_id)}</span>
+                            <span>{memberName(group.members, aid.beneficiary_id)} doit {formatMoney(aid.amount_cents, currency)} à {memberName(group.members, aid.helper_id)} suite à son aide</span>
                             <span>{formatMoney(aid.amount_cents, currency)}</span>
                           </li>
                         ))}

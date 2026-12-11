@@ -20,19 +20,17 @@ type ExpenseFormProps = AddExpensePageProps & {
   group: GroupDetail
 }
 
-function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormProps) {
+type AidDraft = Omit<ExpenseAid, 'amount_cents'> & { amount: string }
+
+function ExpenseForm({ group, onCancel, onCreated }: ExpenseFormProps) {
   const submit = useSubmit()
   const [title, setTitle] = useState('')
   const [amount, setAmount] = useState('')
-  const [paidBy, setPaidBy] = useState(() =>
-    group.members.some((member) => member.user_id === currentUserId)
-      ? currentUserId
-      : group.members[0]?.user_id ?? currentUserId,
-  )
   const [selected, setSelected] = useState<number[]>(() => group.members.map((member) => member.user_id))
   const [mode, setMode] = useState<'equal' | 'custom'>('equal')
+  const [fixedShare, setFixedShare] = useState('')
   const [customAmounts, setCustomAmounts] = useState<Record<number, string>>({})
-  const [aids, setAids] = useState<ExpenseAid[]>([])
+  const [aids, setAids] = useState<AidDraft[]>([])
   const [formError, setFormError] = useState<string | null>(null)
 
   const currency = group.currency
@@ -44,7 +42,31 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
     )
   }
 
-  const draft = collectSplits(mode, amountCents, selected, group.members, customAmounts)
+  const fixedShareCents = parseAmountToCents(fixedShare)
+  const contributions = mode === 'custom' ? selected.map((user_id) => ({
+    user_id,
+    amount_cents: parseAmountToCents(customAmounts[user_id] ?? '') ?? 0,
+  })) : []
+  const draft = mode === 'equal'
+    ? collectSplits('equal', amountCents, selected, group.members, customAmounts)
+    : (() => {
+        if (amountCents === null) return { splits: [], error: null }
+        if (selected.length === 0) return { splits: [], error: 'Choisissez au moins un participant.' }
+        if (fixedShareCents === null || fixedShareCents * selected.length !== amountCents) {
+          return { splits: [], error: 'Le prix fixe multiplié par le nombre de participants doit égaler le montant total.' }
+        }
+        if (contributions.some((item) => item.amount_cents <= 0)) {
+          return { splits: [], error: 'Indiquez le montant mis par chaque participant.' }
+        }
+        if (contributions.reduce((sum, item) => sum + item.amount_cents, 0) < amountCents) {
+          return { splits: [], error: 'Le total des montants mis doit couvrir la dépense.' }
+        }
+        return { splits: selected.map((user_id) => ({ user_id, share_cents: fixedShareCents })), error: null }
+      })()
+  const contributionByMember = new Map(contributions.map((item) => [item.user_id, item.amount_cents]))
+  const helpNeeded = mode === 'custom' && fixedShareCents !== null && contributions.some((item) => item.amount_cents < fixedShareCents)
+  const helpers = group.members.filter((member) => selected.includes(member.user_id) && fixedShareCents !== null && (contributionByMember.get(member.user_id) ?? 0) > fixedShareCents)
+  const beneficiaries = group.members.filter((member) => selected.includes(member.user_id) && fixedShareCents !== null && (contributionByMember.get(member.user_id) ?? 0) < fixedShareCents)
   const remaining =
     amountCents === null || draft.error ? null : amountCents - draft.splits.reduce((total, split) => total + split.share_cents, 0)
 
@@ -59,28 +81,48 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
       setFormError('Indiquez un montant positif, avec au maximum deux décimales.')
       return
     }
-    if (!group.members.some((member) => member.user_id === paidBy)) {
-      setFormError('Le payeur doit être membre du groupe.')
-      return
-    }
     if (draft.error || draft.splits.length === 0) {
       setFormError(draft.error ?? 'Choisissez au moins un participant.')
       return
     }
     const dueByMember = new Map(draft.splits.map((split) => [split.user_id, split.share_cents]))
+    const submittedAids = mode === 'custom'
+      ? aids.map((aid) => ({
+          helper_id: aid.helper_id,
+          beneficiary_id: aid.beneficiary_id,
+          amount_cents: parseAmountToCents(aid.amount) ?? 0,
+        }))
+      : []
     const aidedTotals = new Map<number, number>()
+    const helperTotals = new Map<number, number>()
     const aidPairs = new Set<string>()
-    for (const aid of aids) {
+    for (const aid of submittedAids) {
       const pair = `${aid.helper_id}:${aid.beneficiary_id}`
-      if (!aid.amount_cents || aid.helper_id === aid.beneficiary_id || aidPairs.has(pair) || !dueByMember.has(aid.beneficiary_id)) {
-        setFormError('Chaque aide doit avoir un montant positif, un aidant et un bénéficiaire distincts participant à la dépense.')
+      const available = mode === 'custom' && fixedShareCents !== null
+        ? Math.min((contributionByMember.get(aid.helper_id) ?? 0) - fixedShareCents, fixedShareCents - (contributionByMember.get(aid.beneficiary_id) ?? 0))
+        : (dueByMember.get(aid.beneficiary_id) ?? 0)
+      if (!aid.amount_cents) {
+        setFormError('Saisissez un montant d’aide positif, avec au maximum deux décimales.')
+        return
+      }
+      if (aid.amount_cents > available || aid.helper_id === aid.beneficiary_id || aidPairs.has(pair) || !dueByMember.has(aid.beneficiary_id)) {
+        setFormError('Le montant de l’aide dépasse le plafond disponible, ou les participants ne sont pas valides.')
         return
       }
       aidPairs.add(pair)
       aidedTotals.set(aid.beneficiary_id, (aidedTotals.get(aid.beneficiary_id) ?? 0) + aid.amount_cents)
+      helperTotals.set(aid.helper_id, (helperTotals.get(aid.helper_id) ?? 0) + aid.amount_cents)
     }
-    if ([...aidedTotals].some(([userId, total]) => total > (dueByMember.get(userId) ?? 0))) {
+    if (mode === 'equal' && [...aidedTotals].some(([userId, total]) => total > (dueByMember.get(userId) ?? 0))) {
       setFormError('Les aides ne peuvent pas dépasser la part due du bénéficiaire.')
+      return
+    }
+    if (mode === 'custom' && fixedShareCents !== null && [...helperTotals].some(([userId, total]) => total > Math.max(0, (contributionByMember.get(userId) ?? 0) - fixedShareCents))) {
+      setFormError('Le total des aides dépasse le surplus disponible de l’aidant.')
+      return
+    }
+    if (mode === 'custom' && fixedShareCents !== null && [...aidedTotals].some(([userId, total]) => total > Math.max(0, fixedShareCents - (contributionByMember.get(userId) ?? 0)))) {
+      setFormError('Le total des aides dépasse le manque du bénéficiaire.')
       return
     }
     setFormError(null)
@@ -88,9 +130,9 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
       await createExpense(group.id, {
         title: title.trim(),
         amount_cents: amountCents,
-        paid_by: paidBy,
         splits: draft.splits,
-        aids,
+        aids: submittedAids,
+        contributions,
       })
       onCreated()
     })
@@ -120,16 +162,6 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
           onChange={(event) => setAmount(event.target.value)}
           required
         />
-      </label>
-      <label className="field">
-        <span>Payé par</span>
-        <select value={paidBy} onChange={(event) => setPaidBy(Number(event.target.value))}>
-          {group.members.map((member) => (
-            <option key={member.user_id} value={member.user_id}>
-              {member.name}
-            </option>
-          ))}
-        </select>
       </label>
       <div className="segment" role="tablist" aria-label="Répartition">
         <button
@@ -167,13 +199,15 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
         </fieldset>
       ) : (
         <fieldset className="card stack">
-          <legend>Part de chacun</legend>
+          <legend>Prix fixe et montants mis</legend>
+          <label className="field"><span>Prix fixe dû par participant ({currency})</span><input inputMode="decimal" value={fixedShare} onChange={(event) => setFixedShare(event.target.value)} placeholder="0,00" /></label>
           {group.members.map((member) => (
             <label key={member.user_id} className="field">
-              <span>{member.name}</span>
+              <span><input type="checkbox" checked={selected.includes(member.user_id)} onChange={() => toggleMember(member.user_id)} /> {member.name} — montant mis ({currency})</span>
               <input
                 inputMode="decimal"
                 placeholder="0,00"
+                disabled={!selected.includes(member.user_id)}
                 value={customAmounts[member.user_id] ?? ''}
                 onChange={(event) =>
                   setCustomAmounts((current) => ({ ...current, [member.user_id]: event.target.value }))
@@ -199,19 +233,19 @@ function ExpenseForm({ group, currentUserId, onCancel, onCreated }: ExpenseFormP
           )}
         </div>
       )}
-      <section className="card stack">
+      {helpNeeded && <section className="card stack">
         <h2>Aide d’un membre</h2>
         <p className="muted">L’aidant avance ce montant pour le bénéficiaire. Celui-ci le lui remboursera.</p>
         {aids.map((aid, index) => (
           <div className="split-forms" key={index}>
-            <label className="field"><span>Aidant</span><select value={aid.helper_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, helper_id: Number(event.target.value) } : row))}>{group.members.map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
-            <label className="field"><span>Bénéficiaire</span><select value={aid.beneficiary_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, beneficiary_id: Number(event.target.value) } : row))}>{group.members.filter((member) => member.user_id !== aid.helper_id).map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
-            <label className="field"><span>Montant ({currency})</span><input inputMode="decimal" value={aid.amount_cents ? (aid.amount_cents / 100).toFixed(2) : ''} onChange={(event) => { const cents = parseAmountToCents(event.target.value); setAids((rows) => rows.map((row, i) => i === index ? { ...row, amount_cents: cents ?? 0 } : row)) }} /></label>
+            <label className="field"><span>Aidant</span><select value={aid.helper_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, helper_id: Number(event.target.value) } : row))}>{helpers.map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
+            <label className="field"><span>Bénéficiaire</span><select value={aid.beneficiary_id} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, beneficiary_id: Number(event.target.value) } : row))}>{beneficiaries.filter((member) => member.user_id !== aid.helper_id).map((member) => <option key={member.user_id} value={member.user_id}>{member.name}</option>)}</select></label>
+            <label className="field"><span>Montant ({currency})</span><input inputMode="decimal" value={aid.amount} onChange={(event) => setAids((rows) => rows.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))} /></label>
             <button type="button" className="btn ghost" onClick={() => setAids((rows) => rows.filter((_, i) => i !== index))}>Retirer</button>
           </div>
         ))}
-        <button type="button" className="btn secondary" disabled={group.members.length < 2} onClick={() => { const helper = group.members.find((member) => member.user_id !== paidBy)?.user_id ?? group.members[0].user_id; const beneficiary = group.members.find((member) => member.user_id !== helper)?.user_id ?? helper; setAids((rows) => [...rows, { helper_id: helper, beneficiary_id: beneficiary, amount_cents: 0 }]) }}>Ajouter une aide</button>
-      </section>
+        <button type="button" className="btn secondary" disabled={!helpers.length || !beneficiaries.length} onClick={() => { const helper = helpers[0].user_id; const beneficiary = beneficiaries.find((member) => member.user_id !== helper)?.user_id ?? beneficiaries[0].user_id; setAids((rows) => [...rows, { helper_id: helper, beneficiary_id: beneficiary, amount: '' }]) }}>Ajouter une aide</button>
+      </section>}
       {(formError ?? submit.error ?? draft.error) && (
         <p className="banner error" role="alert">
           {formError ?? submit.error ?? draft.error}

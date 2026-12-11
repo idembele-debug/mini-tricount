@@ -117,6 +117,67 @@ def test_join_group_trims_code_and_blocks_duplicates(client):
     assert [group["id"] for group in guest_groups.json()] == [group_id]
 
 
+def test_group_member_can_leave_admin_can_remove_and_other_member_is_forbidden(client):
+    _, admin_token = register_and_login(client, "group-admin@test.com", "Admin")
+    member_id, member_token = register_and_login(client, "group-member@test.com", "Membre")
+    target_id, _ = register_and_login(client, "group-target@test.com", "Cible")
+    created = client.post("/groups", json={"name": "Équipe"}, headers=auth_header(admin_token)).json()
+    group_id = created["id"]
+    for token in (member_token, client.post("/auth/login", json={
+        "email": "group-target@test.com", "password": "MotDePasseSolide123!",
+    }).json()["access_token"]):
+        assert client.post("/groups/join", json={"invite_code": created["invite_code"]}, headers=auth_header(token)).status_code == 200
+
+    forbidden = client.delete(
+        f"/groups/{group_id}/members/{target_id}", headers=auth_header(member_token)
+    )
+    assert forbidden.status_code == 403
+
+    self_leave = client.delete(
+        f"/groups/{group_id}/members/{member_id}", headers=auth_header(member_token)
+    )
+    assert self_leave.status_code == 204
+    assert client.get(f"/groups/{group_id}", headers=auth_header(member_token)).status_code == 403
+
+    admin_remove = client.delete(
+        f"/groups/{group_id}/members/{target_id}", headers=auth_header(admin_token)
+    )
+    assert admin_remove.status_code == 204
+    detail = client.get(f"/groups/{group_id}", headers=auth_header(admin_token)).json()
+    assert [person["user_id"] for person in detail["members"]] == [created["created_by"]]
+
+
+def test_member_cannot_leave_with_open_balance_and_solo_group_admin_cannot_leave(client):
+    owner_id, owner_token = register_and_login(client, "group-owner@test.com", "Owner")
+    member_id, member_token = register_and_login(client, "group-debtor@test.com", "Débiteur")
+    created = client.post("/groups", json={"name": "Décompte"}, headers=auth_header(owner_token)).json()
+    group_id = created["id"]
+    assert client.post("/groups/join", json={"invite_code": created["invite_code"]}, headers=auth_header(member_token)).status_code == 200
+    expense = client.post(f"/groups/{group_id}/expenses", headers=auth_header(owner_token), json={
+        "title": "Avance", "amount_cents": 10000,
+        "splits": [{"user_id": owner_id, "share_cents": 5000}, {"user_id": member_id, "share_cents": 5000}],
+        "contributions": [{"user_id": owner_id, "amount_cents": 7000}, {"user_id": member_id, "amount_cents": 3000}],
+    })
+    assert expense.status_code == 201
+    open_balance = client.delete(f"/groups/{group_id}/members/{member_id}", headers=auth_header(member_token))
+    assert open_balance.status_code == 409
+    last_admin = client.delete(f"/groups/{group_id}/members/{owner_id}", headers=auth_header(owner_token))
+    assert last_admin.status_code == 409
+
+
+def test_last_admin_can_leave_when_another_member_is_promoted(client):
+    owner_id, owner_token = register_and_login(client, "departing-admin@test.com", "Admin sortant")
+    member_id, member_token = register_and_login(client, "promoted-member@test.com", "Futur admin")
+    created = client.post("/groups", json={"name": "Relais"}, headers=auth_header(owner_token)).json()
+    group_id = created["id"]
+    assert client.post("/groups/join", json={"invite_code": created["invite_code"]}, headers=auth_header(member_token)).status_code == 200
+
+    left = client.delete(f"/groups/{group_id}/members/{owner_id}", headers=auth_header(owner_token))
+    assert left.status_code == 204
+    detail = client.get(f"/groups/{group_id}", headers=auth_header(member_token)).json()
+    assert detail["members"] == [{"user_id": member_id, "name": "Futur admin", "role": "admin"}]
+
+
 def test_me_lists_expenses_and_rejects_a_weak_password(client):
     weak = client.post(
         "/auth/register",
@@ -365,6 +426,7 @@ def test_openapi_exposes_the_contract(client):
     assert set(paths["/groups/{group_id}/expenses"]) >= {"get", "post"}
     assert "delete" in paths["/groups/{group_id}/expenses/{expense_id}"]
     assert "get" in paths["/groups/{group_id}/balances"]
+    assert "delete" in paths["/groups/{group_id}/members/{user_id}"]
 
     _, token = register_and_login(client, "routes@test.com", "Routes")
     unknown_id = client.get("/groups/pas-un-id", headers=auth_header(token))

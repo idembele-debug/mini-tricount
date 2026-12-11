@@ -14,14 +14,19 @@ class ExpenseAidIn(BaseModel):
     beneficiary_id: int = Field(gt=0)
     amount_cents: int = Field(gt=0, le=100_000_000)
 
+class ExpenseContributionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: int = Field(gt=0)
+    amount_cents: int = Field(gt=0, le=100_000_000)
+
 class ExpenseCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(min_length=2, max_length=150)
     amount_cents: int = Field(gt=0, le=100_000_000)
-    paid_by: int = Field(gt=0)
     splits: list[SplitIn] = Field(min_length=1)
     aids: list[ExpenseAidIn] = Field(default_factory=list)
+    contributions: list[ExpenseContributionIn] = Field(default_factory=list)
 
     @field_validator("title")
     @classmethod
@@ -36,8 +41,9 @@ class ExpenseCreate(BaseModel):
         user_ids = [s.user_id for s in self.splits]
         if len(user_ids) != len(set(user_ids)):
             raise ValueError("Un participant ne peut pas apparaître deux fois dans les parts.")
-        if sum(s.share_cents for s in self.splits) != self.amount_cents:
-            raise ValueError("La somme des parts doit être exactement égale au montant total.")
+        contribution_ids = [c.user_id for c in self.contributions]
+        if len(contribution_ids) != len(set(contribution_ids)):
+            raise ValueError("Une contribution par participant est autorisée.")
         aid_pairs = [(aid.helper_id, aid.beneficiary_id) for aid in self.aids]
         if len(aid_pairs) != len(set(aid_pairs)):
             raise ValueError("Une aide par paire aidant/bénéficiaire est autorisée.")
@@ -55,17 +61,22 @@ class ExpenseAidOut(BaseModel):
     beneficiary_id: int
     amount_cents: int
 
+class ExpenseContributionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    user_id: int
+    amount_cents: int
+
 class ExpenseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     group_id: int
     created_by: int
-    paid_by: int
     title: str
     amount_cents: int
     created_at: datetime
     splits: list[SplitOut]
     aids: list[ExpenseAidOut] = Field(default_factory=list)
+    contributions: list[ExpenseContributionOut] = Field(default_factory=list)
 
 class MemberBalanceOut(BaseModel):
     user_id: int

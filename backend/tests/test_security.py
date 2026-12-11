@@ -20,7 +20,6 @@ def test_amadou_issa_scenario_balances(client):
         json={
             "title": "Resto part Amadou",
             "amount_cents": 15000,
-            "paid_by": amadou_id,
             "splits": [{"user_id": amadou_id, "share_cents": 15000}],
         },
         headers=auth_header(amadou_token),
@@ -33,7 +32,6 @@ def test_amadou_issa_scenario_balances(client):
         json={
             "title": "Resto part Issa",
             "amount_cents": 7500,
-            "paid_by": issa_id,
             "splits": [{"user_id": issa_id, "share_cents": 7500}],
         },
         headers=auth_header(issa_token),
@@ -46,7 +44,6 @@ def test_amadou_issa_scenario_balances(client):
         json={
             "title": "Avance pour Issa",
             "amount_cents": 7500,
-            "paid_by": amadou_id,
             "splits": [{"user_id": issa_id, "share_cents": 7500}],
         },
         headers=auth_header(amadou_token),
@@ -60,17 +57,9 @@ def test_amadou_issa_scenario_balances(client):
 
     balances_by_id = {b["user_id"]: b["net_cents"] for b in body["balances"]}
     assert body["currency"] == "MAD"
-    assert balances_by_id[amadou_id] == 7500
-    assert balances_by_id[issa_id] == -7500
-    assert body["transfers"] == [
-        {
-            "from_user_id": issa_id,
-            "from_name": "Issa",
-            "to_user_id": amadou_id,
-            "to_name": "Amadou",
-            "amount_cents": 7500,
-        }
-    ]
+    assert balances_by_id[amadou_id] == 0
+    assert balances_by_id[issa_id] == 0
+    assert body["transfers"] == []
 
 def test_owasp_a01_idor_group_access_blocked(client):
     _, amadou_token = register_and_login(client, "amadou@test.com", "Amadou")
@@ -97,7 +86,6 @@ def test_owasp_a01_member_cannot_delete_others_expense(client):
         json={
             "title": "Courses",
             "amount_cents": 10000,
-            "paid_by": amadou_id,
             "splits": [{"user_id": amadou_id, "share_cents": 5000}, {"user_id": issa_id, "share_cents": 5000}],
         },
         headers=auth_header(amadou_token),
@@ -119,7 +107,7 @@ def test_owasp_a06_fraudulent_amounts_and_splits_rejected(client):
     # Montant négatif
     r_neg = client.post(
         f"/groups/{group_id}/expenses",
-        json={"title": "Hack", "amount_cents": -500, "paid_by": amadou_id, "splits": [{"user_id": amadou_id, "share_cents": 500}]},
+        json={"title": "Hack", "amount_cents": -500, "splits": [{"user_id": amadou_id, "share_cents": 500}]},
         headers=auth_header(amadou_token),
     )
     assert r_neg.status_code == 422
@@ -130,7 +118,6 @@ def test_owasp_a06_fraudulent_amounts_and_splits_rejected(client):
         json={
             "title": "Hack split",
             "amount_cents": 1000,
-            "paid_by": amadou_id,
             "splits": [{"user_id": amadou_id, "share_cents": -500}, {"user_id": intrus_id, "share_cents": 1500}],
         },
         headers=auth_header(amadou_token),
@@ -143,7 +130,6 @@ def test_owasp_a06_fraudulent_amounts_and_splits_rejected(client):
         json={
             "title": "Dette intrus",
             "amount_cents": 1000,
-            "paid_by": amadou_id,
             "splits": [{"user_id": intrus_id, "share_cents": 1000}],
         },
         headers=auth_header(amadou_token),

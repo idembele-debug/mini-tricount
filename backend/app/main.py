@@ -31,8 +31,23 @@ def _ensure_currency_column() -> None:
         )
 
 
+def _ensure_legacy_paid_by_nullable() -> None:
+    # Older PostgreSQL databases still have the removed `paid_by` column as NOT NULL.
+    inspector = inspect(engine)
+    if not inspector.has_table("expenses"):
+        return
+    columns = {column["name"]: column for column in inspector.get_columns("expenses")}
+    paid_by = columns.get("paid_by")
+    if paid_by is None or paid_by.get("nullable", True):
+        return
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE expenses ALTER COLUMN paid_by DROP NOT NULL"))
+
+
 Base.metadata.create_all(bind=engine)
 _ensure_currency_column()
+_ensure_legacy_paid_by_nullable()
 
 is_prod = settings.ENVIRONMENT == "production"
 

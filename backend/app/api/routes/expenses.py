@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from app.api.deps import get_current_user, verify_group_member
 from app.core.database import get_db
-from app.models.models import Expense, ExpenseAid, ExpenseSplit, GroupMember, User
+from app.models.models import Expense, ExpenseAid, ExpenseContribution, ExpenseSplit, GroupMember, User
 from app.schemas.expenses import ExpenseCreate, ExpenseOut, GroupBalancesOut
 from app.services.balances import compute_group_balances
 
@@ -24,12 +24,6 @@ def create_expense(
         ).all()
     )
 
-    if payload.paid_by not in member_ids:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Le payeur doit être membre du groupe.",
-        )
-
     for split in payload.splits:
         if split.user_id not in member_ids:
             raise HTTPException(
@@ -38,6 +32,16 @@ def create_expense(
             )
 
     shares = {split.user_id: split.share_cents for split in payload.splits}
+    contributions = {item.user_id: item.amount_cents for item in payload.contributions}
+    if payload.contributions:
+        if set(contributions) != set(shares):
+            raise HTTPException(status_code=400, detail="Chaque participant doit avoir un montant mis.")
+        if sum(contributions.values()) < payload.amount_cents:
+            raise HTTPException(status_code=400, detail="Le total des montants mis doit couvrir la dépense.")
+        if sum(shares.values()) != payload.amount_cents:
+            raise HTTPException(status_code=400, detail="La somme des parts fixes doit correspondre au montant total.")
+    elif sum(shares.values()) != payload.amount_cents:
+        raise HTTPException(status_code=400, detail="La somme des parts doit être exactement égale au montant total.")
     aided_by_beneficiary: dict[int, int] = {}
     for aid in payload.aids:
         if aid.helper_id not in member_ids or aid.beneficiary_id not in member_ids:
@@ -46,16 +50,24 @@ def create_expense(
             raise HTTPException(status_code=400, detail="Un membre ne peut pas s’aider lui-même.")
         if aid.beneficiary_id not in shares:
             raise HTTPException(status_code=400, detail="Le bénéficiaire doit participer à la dépense.")
+        if payload.contributions and aid.helper_id not in shares:
+            raise HTTPException(status_code=400, detail="L'aidant doit participer à la dépense.")
         aided_by_beneficiary[aid.beneficiary_id] = aided_by_beneficiary.get(aid.beneficiary_id, 0) + aid.amount_cents
-    if any(amount > shares[user_id] for user_id, amount in aided_by_beneficiary.items()):
+    if payload.contributions:
+        surplus = {uid: contributions[uid] - shares[uid] for uid in shares}
+        if any(amount > max(0, -surplus[uid]) for uid, amount in aided_by_beneficiary.items()):
+            raise HTTPException(status_code=400, detail="L'aide dépasse le manque du bénéficiaire.")
+        helped_by_member: dict[int, int] = {}
+        for aid in payload.aids:
+            helped_by_member[aid.helper_id] = helped_by_member.get(aid.helper_id, 0) + aid.amount_cents
+        if any(amount > max(0, surplus[uid]) for uid, amount in helped_by_member.items()):
+            raise HTTPException(status_code=400, detail="L'aide dépasse le surplus disponible de l'aidant.")
+    elif any(amount > shares[user_id] for user_id, amount in aided_by_beneficiary.items()):
         raise HTTPException(status_code=400, detail="Le total des aides ne peut pas dépasser la part due du bénéficiaire.")
-    if sum(aided_by_beneficiary.values()) > payload.amount_cents:
-        raise HTTPException(status_code=400, detail="Le total des aides dépasse le montant de la dépense.")
 
     expense = Expense(
         group_id=group_id,
         created_by=current_user.id,
-        paid_by=payload.paid_by,
         title=payload.title,
         amount_cents=payload.amount_cents,
     )
@@ -74,6 +86,9 @@ def create_expense(
     for aid in payload.aids:
         db.add(ExpenseAid(expense_id=expense.id, helper_id=aid.helper_id,
                           beneficiary_id=aid.beneficiary_id, amount_cents=aid.amount_cents))
+    for contribution in payload.contributions:
+        db.add(ExpenseContribution(expense_id=expense.id, user_id=contribution.user_id,
+                                   amount_cents=contribution.amount_cents))
 
     try:
         db.commit()
@@ -86,7 +101,7 @@ def create_expense(
 
     created = db.scalar(
         select(Expense)
-        .options(selectinload(Expense.splits), selectinload(Expense.aids))
+        .options(selectinload(Expense.splits), selectinload(Expense.aids), selectinload(Expense.contributions))
         .where(Expense.id == expense.id)
     )
     if created is None:
@@ -104,7 +119,7 @@ def list_expenses(
 ):
     stmt = (
         select(Expense)
-        .options(selectinload(Expense.splits), selectinload(Expense.aids))
+        .options(selectinload(Expense.splits), selectinload(Expense.aids), selectinload(Expense.contributions))
         .where(Expense.group_id == group_id)
         .order_by(Expense.created_at.desc())
     )

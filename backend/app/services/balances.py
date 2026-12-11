@@ -24,20 +24,21 @@ def compute_group_balances(db: Session, group_id: int) -> GroupBalancesOut:
     # 2. Ajouter ce que chacun a payé et retirer sa part due
     expenses = db.scalars(
         select(Expense)
-        .options(selectinload(Expense.splits), selectinload(Expense.aids))
+        .options(selectinload(Expense.splits), selectinload(Expense.aids), selectinload(Expense.contributions))
         .where(Expense.group_id == group_id)
     ).all()
 
     for exp in expenses:
-        aid_total = sum(aid.amount_cents for aid in exp.aids)
-        if exp.paid_by in net:
-            net[exp.paid_by] += exp.amount_cents - aid_total
+        contributed = {item.user_id: item.amount_cents for item in exp.contributions}
+        if contributed:
+            due = {item.user_id: item.share_cents for item in exp.splits}
+            for uid in due.keys() & contributed.keys():
+                net[uid] += contributed[uid] - due[uid]
         for aid in exp.aids:
+            if aid.beneficiary_id in net:
+                net[aid.beneficiary_id] += aid.amount_cents
             if aid.helper_id in net:
-                net[aid.helper_id] += aid.amount_cents
-        for split in exp.splits:
-            if split.user_id in net:
-                net[split.user_id] -= split.share_cents
+                net[aid.helper_id] -= aid.amount_cents
 
     balances = [
         MemberBalanceOut(user_id=uid, name=names[uid], net_cents=amount)
@@ -47,14 +48,11 @@ def compute_group_balances(db: Session, group_id: int) -> GroupBalancesOut:
     # 3. Calculer les remboursements simplifiés (débiteurs -> créditeurs)
     transfers: list[TransferOut] = []
     # A recorded aid is a required direct repayment from beneficiary to helper.
-    # Its funding is already included in the expense's payment total above.
     for exp in expenses:
         for aid in exp.aids:
             if aid.beneficiary_id not in net or aid.helper_id not in net:
                 continue
             amount = aid.amount_cents
-            net[aid.beneficiary_id] += amount
-            net[aid.helper_id] -= amount
             transfers.append(TransferOut(
                 from_user_id=aid.beneficiary_id, from_name=names[aid.beneficiary_id],
                 to_user_id=aid.helper_id, to_name=names[aid.helper_id], amount_cents=amount,

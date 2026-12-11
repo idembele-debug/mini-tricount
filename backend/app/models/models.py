@@ -76,12 +76,6 @@ class Expense(Base):
     __tablename__ = "expenses"
     __table_args__ = (
         CheckConstraint("amount_cents > 0", name="ck_expenses_amount_positive"),
-        ForeignKeyConstraint(
-            ["group_id", "paid_by"],
-            ["group_members.group_id", "group_members.user_id"],
-            name="fk_expenses_payer_is_member",
-            ondelete="RESTRICT",
-        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -89,9 +83,6 @@ class Expense(Base):
         ForeignKey("groups.id", ondelete="CASCADE"), index=True, nullable=False
     )
     created_by: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
-    )
-    paid_by: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -105,6 +96,9 @@ class Expense(Base):
         back_populates="expense", cascade="all, delete-orphan"
     )
     aids: Mapped[list["ExpenseAid"]] = relationship(
+        back_populates="expense", cascade="all, delete-orphan"
+    )
+    contributions: Mapped[list["ExpenseContribution"]] = relationship(
         back_populates="expense", cascade="all, delete-orphan"
     )
 
@@ -141,3 +135,14 @@ class ExpenseAid(Base):
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
 
     expense: Mapped["Expense"] = relationship(back_populates="aids")
+
+
+class ExpenseContribution(Base):
+    __tablename__ = "expense_contributions"
+    __table_args__ = (CheckConstraint("amount_cents > 0", name="ck_expense_contributions_amount_positive"),)
+
+    expense_id: Mapped[int] = mapped_column(ForeignKey("expenses.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    expense: Mapped["Expense"] = relationship(back_populates="contributions")

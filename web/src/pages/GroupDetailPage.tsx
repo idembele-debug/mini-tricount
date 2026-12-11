@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useGroupWorkspace } from '../hooks/useGroupWorkspace.ts'
-import { deleteExpense, errorMessage } from '../services/api.ts'
+import { deleteExpense, errorMessage, leaveGroup, removeGroupMember } from '../services/api.ts'
 import { copyText, formatDate, formatMoney, memberName, roleLabel } from '../utils/format.ts'
 
 type GroupDetailPageProps = {
@@ -8,6 +8,8 @@ type GroupDetailPageProps = {
   currentUserId: number
   onBack: () => void
   onAddExpense: () => void
+  onOpenChat: () => void
+  onMembershipChanged: () => void
 }
 
 export default function GroupDetailPage({
@@ -15,11 +17,14 @@ export default function GroupDetailPage({
   currentUserId,
   onBack,
   onAddExpense,
+  onOpenChat,
+  onMembershipChanged,
 }: GroupDetailPageProps) {
   const { group, expenses, balances, loading, error, reload } = useGroupWorkspace(groupId)
   const [actionError, setActionError] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
+  const [membershipActionId, setMembershipActionId] = useState<number | null>(null)
 
   async function handleCopy() {
     if (!group) return
@@ -43,6 +48,30 @@ export default function GroupDetailPage({
       setActionError(errorMessage(caught, 'Suppression impossible.'))
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  async function handleMembershipChange(userId: number) {
+    const isSelf = userId === currentUserId
+    const member = group?.members.find((item) => item.user_id === userId)
+    const question = isSelf
+      ? `Quitter le groupe « ${group?.name} » ?`
+      : `Retirer ${member?.name ?? 'ce membre'} du groupe ?`
+    if (!window.confirm(question)) return
+    setMembershipActionId(userId)
+    setActionError(null)
+    try {
+      if (isSelf) {
+        await leaveGroup(groupId, userId)
+        onMembershipChanged()
+      } else {
+        await removeGroupMember(groupId, userId)
+        await reload()
+      }
+    } catch (caught) {
+      setActionError(errorMessage(caught, 'Impossible de modifier les membres du groupe.'))
+    } finally {
+      setMembershipActionId(null)
     }
   }
 
@@ -81,6 +110,12 @@ export default function GroupDetailPage({
         <button type="button" className="btn" onClick={onAddExpense}>
           Ajouter une dépense
         </button>
+        <button type="button" className="btn secondary" onClick={onOpenChat}>
+          Ouvrir le chat
+        </button>
+        <button type="button" className="btn ghost" onClick={() => void handleMembershipChange(currentUserId)}>
+          Quitter le groupe
+        </button>
       </header>
       {(error ?? actionError) && (
         <p className="banner error" role="alert">
@@ -114,6 +149,7 @@ export default function GroupDetailPage({
                     </div>
                     <strong>{formatMoney(expense.amount_cents, currency)}</strong>
                   </div>
+                  <p className="label expense-subheading">Parts dues</p>
                   <ul className="splits">
                     {expense.splits.map((split) => (
                       <li key={split.user_id}>
@@ -123,27 +159,20 @@ export default function GroupDetailPage({
                     ))}
                   </ul>
                   {expense.contributions.length > 0 && (
-                    <ul className="splits">
-                      {expense.contributions.map((contribution) => (
-                        <li key={contribution.user_id}>
-                          <span>{memberName(group.members, contribution.user_id)} a mis</span>
-                          <span>{formatMoney(contribution.amount_cents, currency)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {expense.aids.length > 0 && (
-                    <div className="card stack">
-                      <h4>Aides enregistrées</h4>
+                    <div>
+                      <p className="label expense-subheading">Montants mis</p>
                       <ul className="splits">
-                        {expense.aids.map((aid, index) => (
-                          <li key={`${aid.helper_id}-${aid.beneficiary_id}-${index}`}>
-                            <span>{memberName(group.members, aid.beneficiary_id)} doit {formatMoney(aid.amount_cents, currency)} à {memberName(group.members, aid.helper_id)} suite à son aide</span>
-                            <span>{formatMoney(aid.amount_cents, currency)}</span>
+                        {expense.contributions.map((contribution) => (
+                          <li key={contribution.user_id}>
+                            <span>{memberName(group.members, contribution.user_id)} a mis</span>
+                            <span>{formatMoney(contribution.amount_cents, currency)}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
+                  )}
+                  {expense.aids.length > 0 && (
+                    <p className="muted aid-summary">{expense.aids.length} aide{expense.aids.length > 1 ? 's' : ''} enregistrée{expense.aids.length > 1 ? 's' : ''} · détail dans Remboursements</p>
                   )}
                   {canDelete && (
                     <button
@@ -165,9 +194,18 @@ export default function GroupDetailPage({
             <h2>Membres</h2>
             <ul className="people">
               {group.members.map((member) => (
-                <li key={member.user_id}>
+                <li key={member.user_id} className="member-row">
                   <span>{member.name}</span>
-                  <span className="badge">{roleLabel(member.role)}</span>
+                  <div className="member-actions">
+                    <span className="badge">{roleLabel(member.role)}</span>
+                    {isAdmin && member.user_id !== currentUserId && (
+                      <button type="button" className="btn ghost member-remove"
+                        disabled={membershipActionId === member.user_id}
+                        onClick={() => void handleMembershipChange(member.user_id)}>
+                        {membershipActionId === member.user_id ? 'Retrait…' : 'Retirer'}
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

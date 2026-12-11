@@ -146,6 +146,14 @@ export function getGroup(groupId: number): Promise<GroupDetail> {
   return request<GroupDetail>(`/groups/${groupId}`)
 }
 
+export function leaveGroup(groupId: number, userId: number): Promise<void> {
+  return request<void>(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' })
+}
+
+export function removeGroupMember(groupId: number, userId: number): Promise<void> {
+  return request<void>(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' })
+}
+
 export function listExpenses(groupId: number): Promise<Expense[]> {
   return request<Expense[]>(`/groups/${groupId}/expenses`)
 }

@@ -5,6 +5,7 @@ import AuthPage from './pages/AuthPage.tsx'
 import GroupDetailPage from './pages/GroupDetailPage.tsx'
 import GroupsPage from './pages/GroupsPage.tsx'
 import ProfilePage from './pages/ProfilePage.tsx'
+import ChatPage from './pages/ChatPage.tsx'
 
 export default function App() {
   const session = useSession()
@@ -24,7 +25,8 @@ export default function App() {
   }
 
   const user = session.user
-  const groupsActive = route.name !== 'profile'
+  const groupsActive = route.name === 'groups' || route.name === 'group' || route.name === 'expense'
+  const currentGroupId = 'groupId' in route ? route.groupId : null
 
   function logout() {
     session.logout()
@@ -52,9 +54,15 @@ export default function App() {
           >
             Profil
           </button>
-          <button type="button" onClick={logout}>
-            Déconnexion
-          </button>
+          {currentGroupId !== null && (
+            <button
+              type="button"
+              aria-current={route.name === 'chat' ? 'page' : undefined}
+              onClick={() => navigation.openChat(currentGroupId)}
+            >
+              Chat
+            </button>
+          )}
         </nav>
       </header>
       <main className="app-main">
@@ -65,7 +73,12 @@ export default function App() {
             currentUserId={user.id}
             onBack={navigation.openGroups}
             onAddExpense={() => navigation.openExpense(route.groupId)}
+            onOpenChat={() => navigation.openChat(route.groupId)}
+            onMembershipChanged={navigation.openGroups}
           />
+        )}
+        {route.name === 'chat' && (
+          <ChatPage groupId={route.groupId} onBack={() => navigation.openGroup(route.groupId)} />
         )}
         {route.name === 'expense' && (
           <AddExpensePage

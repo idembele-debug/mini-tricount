@@ -47,6 +47,7 @@ class GroupJoin(BaseModel):
 class GroupMemberOut(BaseModel):
     user_id: int
     name: str
+    avatar_data: str | None = None
     role: str
 
 
@@ -59,6 +60,7 @@ class GroupOut(BaseModel):
     currency: str
     created_by: int
     created_at: datetime
+    joined_at: datetime | None = None
 
 
 class GroupDetailOut(GroupOut):

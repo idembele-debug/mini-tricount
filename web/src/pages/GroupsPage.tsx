@@ -9,9 +9,10 @@ import type { Currency } from '../types/index.ts'
 
 type GroupsPageProps = {
   onOpen: (groupId: number) => void
+  onMembershipNotice: (message: string) => void
 }
 
-export default function GroupsPage({ onOpen }: GroupsPageProps) {
+export default function GroupsPage({ onOpen, onMembershipNotice }: GroupsPageProps) {
   const { groups, loading, error, reload } = useGroups()
   const createForm = useSubmit()
   const joinForm = useSubmit()
@@ -47,6 +48,7 @@ export default function GroupsPage({ onOpen }: GroupsPageProps) {
     await joinForm.run(async () => {
       const group = await joinGroup(inviteCode.trim())
       setInviteCode('')
+      onMembershipNotice(`Vous avez rejoint « ${group.name} ».`)
       onOpen(group.id)
     })
   }

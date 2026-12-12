@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { clearSession, errorMessage, loginUser, registerUser, setUnauthorizedHandler } from '../services/api.ts'
+import { clearSession, errorMessage, hasSessionToken, loginUser, registerUser, restoreSession, setUnauthorizedHandler } from '../services/api.ts'
 import type { User } from '../types/index.ts'
 
 export function useSession() {
   const [user, setUser] = useState<User | null>(null)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -12,6 +12,11 @@ export function useSession() {
       clearSession()
       setUser(null)
     })
+    if (hasSessionToken()) {
+      void restoreSession().then(setUser).catch(() => clearSession()).finally(() => setPending(false))
+    } else {
+      setPending(false)
+    }
     return () => setUnauthorizedHandler(null)
   }, [])
 
@@ -49,5 +54,7 @@ export function useSession() {
     setError(null)
   }
 
-  return { user, pending, error, login, register, logout, clearError }
+  function updateUser(next: User) { setUser(next) }
+
+  return { user, pending, error, login, register, logout, clearError, updateUser }
 }

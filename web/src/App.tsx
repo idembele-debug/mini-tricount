@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useAppRoute } from './hooks/useAppRoute.ts'
 import { useSession } from './hooks/useSession.ts'
 import AddExpensePage from './pages/AddExpensePage.tsx'
@@ -10,7 +11,10 @@ import ChatPage from './pages/ChatPage.tsx'
 export default function App() {
   const session = useSession()
   const navigation = useAppRoute()
+  const [membershipNotice, setMembershipNotice] = useState<string | null>(null)
   const { route } = navigation
+
+  if (session.pending && !session.user) return <p className="muted page">Restauration de la session…</p>
 
   if (!session.user) {
     return (
@@ -66,7 +70,8 @@ export default function App() {
         </nav>
       </header>
       <main className="app-main">
-        {route.name === 'groups' && <GroupsPage onOpen={navigation.openGroup} />}
+        {membershipNotice && <p className="banner success membership-toast" role="status">{membershipNotice}<button type="button" aria-label="Fermer" onClick={() => setMembershipNotice(null)}>×</button></p>}
+        {route.name === 'groups' && <GroupsPage onOpen={navigation.openGroup} onMembershipNotice={setMembershipNotice} />}
         {route.name === 'group' && (
           <GroupDetailPage
             groupId={route.groupId}
@@ -75,6 +80,7 @@ export default function App() {
             onAddExpense={() => navigation.openExpense(route.groupId)}
             onOpenChat={() => navigation.openChat(route.groupId)}
             onMembershipChanged={navigation.openGroups}
+            onMembershipNotice={setMembershipNotice}
           />
         )}
         {route.name === 'chat' && (
@@ -88,7 +94,7 @@ export default function App() {
             onCreated={() => navigation.openGroup(route.groupId)}
           />
         )}
-        {route.name === 'profile' && <ProfilePage user={user} onLogout={logout} />}
+        {route.name === 'profile' && <ProfilePage user={user} onUserUpdated={session.updateUser} onLogout={logout} />}
       </main>
     </div>
   )

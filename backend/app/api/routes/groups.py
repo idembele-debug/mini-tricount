@@ -76,7 +76,16 @@ def list_my_groups(
         .where(GroupMember.user_id == current_user.id)
         .order_by(Group.created_at.desc())
     )
-    return list(db.scalars(stmt).all())
+    rows = db.execute(stmt.add_columns(GroupMember.joined_at)).all()
+    return [{
+        "id": group.id,
+        "name": group.name,
+        "invite_code": group.invite_code,
+        "currency": group.currency,
+        "created_by": group.created_by,
+        "created_at": group.created_at,
+        "joined_at": joined_at,
+    } for group, joined_at in rows]
 
 
 # Avant /{group_id} : sinon le segment "join" serait interprété comme un identifiant.
@@ -190,7 +199,7 @@ def get_group_detail(
         )
 
     rows = db.execute(
-        select(GroupMember.user_id, User.name, GroupMember.role)
+        select(GroupMember.user_id, User.name, User.avatar_data, GroupMember.role)
         .join(User, User.id == GroupMember.user_id)
         .where(GroupMember.group_id == group_id)
         .order_by(GroupMember.joined_at.asc())
@@ -204,7 +213,7 @@ def get_group_detail(
         created_by=group.created_by,
         created_at=group.created_at,
         members=[
-            GroupMemberOut(user_id=row.user_id, name=row.name, role=row.role)
+            GroupMemberOut(user_id=row.user_id, name=row.name, avatar_data=row.avatar_data, role=row.role)
             for row in rows
         ],
     )

@@ -1,3 +1,5 @@
+import base64
+
 from tests.helpers import auth_header, register_and_login
 
 
@@ -14,7 +16,7 @@ def test_register_duplicate_email_returns_409(client):
     first = client.post("/auth/register", json=payload)
     assert first.status_code == 201
     assert first.json()["email"] == "amadou@test.com"
-    assert set(first.json()) == {"id", "email", "name", "created_at"}
+    assert set(first.json()) == {"id", "email", "name", "created_at", "avatar_data", "profile_color"}
 
     second = client.post("/auth/register", json=payload)
     assert second.status_code == 409
@@ -37,7 +39,7 @@ def test_group_currency_is_stored_and_returned(client):
     assert detail.status_code == 200
     assert detail.json()["currency"] == "EUR"
     assert detail.json()["members"] == [
-        {"user_id": user_id, "name": "Amadou", "role": "admin"}
+        {"user_id": user_id, "name": "Amadou", "avatar_data": None, "role": "admin"}
     ]
 
     listed = client.get("/groups", headers=auth_header(token))
@@ -175,7 +177,7 @@ def test_last_admin_can_leave_when_another_member_is_promoted(client):
     left = client.delete(f"/groups/{group_id}/members/{owner_id}", headers=auth_header(owner_token))
     assert left.status_code == 204
     detail = client.get(f"/groups/{group_id}", headers=auth_header(member_token)).json()
-    assert detail["members"] == [{"user_id": member_id, "name": "Futur admin", "role": "admin"}]
+    assert detail["members"] == [{"user_id": member_id, "name": "Futur admin", "avatar_data": None, "role": "admin"}]
 
 
 def test_me_lists_expenses_and_rejects_a_weak_password(client):
@@ -192,6 +194,7 @@ def test_me_lists_expenses_and_rejects_a_weak_password(client):
     assert me.json()["email"] == "amadou@test.com"
     assert "password" not in me.json()
     assert "password_hash" not in me.json()
+    assert client.get("/auth/me").status_code == 401
 
     group_id = client.post(
         "/groups",
@@ -214,6 +217,107 @@ def test_me_lists_expenses_and_rejects_a_weak_password(client):
     assert len(listed.json()) == 1
     assert listed.json()[0]["title"] == "Pain"
     assert listed.json()[0]["amount_cents"] == 300
+
+
+def test_profile_can_be_updated_and_invalid_profile_values_are_rejected(client):
+    _, token = register_and_login(client, "profile@test.com", "Profil")
+    avatar = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWcAAAAASUVORK5CYII="
+    avatar_only = client.patch("/auth/me", headers=auth_header(token), json={"avatar_data": avatar})
+    assert avatar_only.status_code == 200
+    assert avatar_only.json()["avatar_data"] == avatar
+    assert avatar_only.json()["profile_color"] is None
+
+    banner_only = client.patch("/auth/me", headers=auth_header(token), json={"profile_color": "#ABCDEF"})
+    assert banner_only.status_code == 200
+    assert banner_only.json()["avatar_data"] == avatar
+    assert banner_only.json()["profile_color"] == "#abcdef"
+
+    both = client.patch("/auth/me", headers=auth_header(token), json={
+        "avatar_data": avatar, "profile_color": "#123456",
+    })
+    assert both.status_code == 200
+    assert both.json()["avatar_data"] == avatar
+    assert both.json()["profile_color"] == "#123456"
+    persisted = client.get("/auth/me", headers=auth_header(token))
+    assert persisted.json()["avatar_data"] == avatar
+    assert persisted.json()["profile_color"] == "#123456"
+    assert client.patch("/auth/me", headers=auth_header(token), json={"avatar_data": "https://example.com/avatar.png"}).status_code == 422
+    assert client.patch("/auth/me", headers=auth_header(token), json={"avatar_data": "data:image/png;base64,ZmFrZQ=="}).status_code == 422
+    too_large = b"\x89PNG\r\n\x1a\n" + b"0" * (10 * 1024 * 1024)
+    oversized_data = "data:image/png;base64," + base64.b64encode(too_large).decode("ascii")
+    assert client.patch("/auth/me", headers=auth_header(token), json={"avatar_data": oversized_data}).status_code == 422
+    assert client.patch("/auth/me", headers=auth_header(token), json={"profile_color": "red"}).status_code == 422
+
+
+def test_authenticated_user_can_change_password(client):
+    _, token = register_and_login(client, "password-change@test.com", "Compte")
+    wrong = client.post("/auth/change-password", headers=auth_header(token), json={
+        "current_password": "incorrect", "new_password": "AutreMotDePasse123!",
+    })
+    assert wrong.status_code == 400
+    assert client.post("/auth/change-password", headers=auth_header(token), json={
+        "current_password": "MotDePasseSolide123!", "new_password": "court",
+    }).status_code == 422
+    changed = client.post("/auth/change-password", headers=auth_header(token), json={
+        "current_password": "MotDePasseSolide123!", "new_password": "AutreMotDePasse123!",
+    })
+    assert changed.status_code == 204
+    assert client.post("/auth/login", json={
+        "email": "password-change@test.com", "password": "MotDePasseSolide123!",
+    }).status_code == 401
+    assert client.post("/auth/login", json={
+        "email": "password-change@test.com", "password": "AutreMotDePasse123!",
+    }).status_code == 200
+
+
+def test_member_can_leave_and_rejoin_group(client):
+    owner_id, owner_token = register_and_login(client, "rejoin-owner@test.com", "Admin")
+    member_id, member_token = register_and_login(client, "rejoin-member@test.com", "Membre")
+    group = client.post("/groups", headers=auth_header(owner_token), json={"name": "Retrouvailles"}).json()
+    assert client.post("/groups/join", headers=auth_header(member_token), json={"invite_code": group["invite_code"]}).status_code == 200
+    joined_groups = client.get("/groups", headers=auth_header(member_token)).json()
+    assert joined_groups[0]["joined_at"]
+    assert client.delete(f"/groups/{group['id']}/members/{member_id}", headers=auth_header(member_token)).status_code == 204
+    assert client.get("/groups", headers=auth_header(member_token)).json() == []
+    rejoined = client.post("/groups/join", headers=auth_header(member_token), json={"invite_code": group["invite_code"]})
+    assert rejoined.status_code == 200
+    detail = client.get(f"/groups/{group['id']}", headers=auth_header(member_token)).json()
+    assert {member["user_id"] for member in detail["members"]} == {owner_id, member_id}
+
+
+def test_group_members_include_profile_avatar(client):
+    owner_id, owner_token = register_and_login(client, "avatar-owner@test.com", "Admin")
+    _, member_token = register_and_login(client, "avatar-member@test.com", "Membre")
+    group = client.post("/groups", headers=auth_header(owner_token), json={"name": "Photos"}).json()
+    avatar = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWcAAAAASUVORK5CYII="
+    client.patch("/auth/me", headers=auth_header(member_token), json={"avatar_data": avatar})
+    client.post("/groups/join", headers=auth_header(member_token), json={"invite_code": group["invite_code"]})
+    members = client.get(f"/groups/{group['id']}", headers=auth_header(owner_token)).json()["members"]
+    assert next(person for person in members if person["user_id"] != owner_id)["avatar_data"] == avatar
+
+
+def test_profile_cors_preflight_allows_patch_and_authenticated_me(client):
+    origin = "http://localhost:5173"
+    preflight = client.options("/auth/me", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "authorization,content-type",
+    })
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == origin
+    assert "PATCH" in preflight.headers["access-control-allow-methods"]
+    assert "authorization" in preflight.headers["access-control-allow-headers"].lower()
+
+    _, token = register_and_login(client, "cors-profile@test.com", "Profil")
+    me = client.get("/auth/me", headers={**auth_header(token), "Origin": origin})
+    assert me.status_code == 200
+    assert me.headers["access-control-allow-origin"] == origin
+
+    updated = client.patch("/auth/me", headers={**auth_header(token), "Origin": origin}, json={
+        "avatar_data": None, "profile_color": "#123456",
+    })
+    assert updated.status_code == 200
+    assert updated.headers["access-control-allow-origin"] == origin
 
 
 def test_shared_expense_proposes_transfers_in_group_currency(client):

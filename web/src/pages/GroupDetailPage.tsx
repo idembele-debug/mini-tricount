@@ -10,6 +10,7 @@ type GroupDetailPageProps = {
   onAddExpense: () => void
   onOpenChat: () => void
   onMembershipChanged: () => void
+  onMembershipNotice: (message: string) => void
 }
 
 export default function GroupDetailPage({
@@ -19,6 +20,7 @@ export default function GroupDetailPage({
   onAddExpense,
   onOpenChat,
   onMembershipChanged,
+  onMembershipNotice,
 }: GroupDetailPageProps) {
   const { group, expenses, balances, loading, error, reload } = useGroupWorkspace(groupId)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -63,6 +65,7 @@ export default function GroupDetailPage({
     try {
       if (isSelf) {
         await leaveGroup(groupId, userId)
+        onMembershipNotice(`Vous avez quitté « ${group?.name ?? 'le groupe'} ».`)
         onMembershipChanged()
       } else {
         await removeGroupMember(groupId, userId)
@@ -195,7 +198,10 @@ export default function GroupDetailPage({
             <ul className="people">
               {group.members.map((member) => (
                 <li key={member.user_id} className="member-row">
-                  <span>{member.name}</span>
+                  <span className="member-identity">
+                    <span className="member-avatar" aria-hidden="true">{member.avatar_data ? <img src={member.avatar_data} alt="" /> : member.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span>
+                    <span>{member.name}</span>
+                  </span>
                   <div className="member-actions">
                     <span className="badge">{roleLabel(member.role)}</span>
                     {isAdmin && member.user_id !== currentUserId && (

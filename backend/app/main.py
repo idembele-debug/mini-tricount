@@ -45,9 +45,22 @@ def _ensure_legacy_paid_by_nullable() -> None:
             connection.execute(text("ALTER TABLE expenses ALTER COLUMN paid_by DROP NOT NULL"))
 
 
+def _ensure_profile_columns() -> None:
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return
+    columns = {column["name"] for column in inspector.get_columns("users")}
+    with engine.begin() as connection:
+        if "avatar_data" not in columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN avatar_data TEXT"))
+        if "profile_color" not in columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN profile_color VARCHAR(7)"))
+
+
 Base.metadata.create_all(bind=engine)
 _ensure_currency_column()
 _ensure_legacy_paid_by_nullable()
+_ensure_profile_columns()
 
 is_prod = settings.ENVIRONMENT == "production"
 
@@ -62,7 +75,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    # PATCH is used by /auth/me; omitting it makes browser preflight return 400.
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 

@@ -5,6 +5,8 @@ export interface User {
   email: string
   name: string
   created_at: string
+  avatar_data: string | null
+  profile_color: string | null
 }
 
 export interface AuthToken {
@@ -19,11 +21,13 @@ export interface Group {
   currency: Currency
   created_by: number
   created_at: string
+  joined_at?: string | null
 }
 
 export interface GroupMember {
   user_id: number
   name: string
+  avatar_data: string | null
   role: string
 }
 

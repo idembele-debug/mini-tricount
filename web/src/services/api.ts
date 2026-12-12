@@ -12,6 +12,7 @@ import type {
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
 let accessToken: string | null = null
+try { accessToken = window.sessionStorage.getItem('mini-tricount-token') } catch { accessToken = null }
 let onUnauthorized: (() => void) | null = null
 
 export class ApiError extends Error {
@@ -26,6 +27,26 @@ export class ApiError extends Error {
 
 export function clearSession(): void {
   accessToken = null
+  try { window.sessionStorage.removeItem('mini-tricount-token') } catch { /* storage may be unavailable */ }
+}
+
+export function hasSessionToken(): boolean {
+  return Boolean(accessToken)
+}
+
+function saveToken(token: string): void {
+  accessToken = token
+  try { window.sessionStorage.setItem('mini-tricount-token', token) } catch { /* in-memory session remains usable */ }
+}
+
+export function restoreSession(): Promise<User> { return request<User>('/auth/me') }
+
+export function updateProfile(data: Partial<{ avatar_data: string | null; profile_color: string | null }>): Promise<User> {
+  return request<User>('/auth/me', { method: 'PATCH', body: JSON.stringify(data) })
+}
+
+export function changePassword(current_password: string, new_password: string): Promise<void> {
+  return request<void>('/auth/change-password', { method: 'POST', body: JSON.stringify({ current_password, new_password }) })
 }
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
@@ -70,7 +91,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
   } catch {
-    throw new ApiError(0, 'Impossible de joindre le serveur. Vérifiez que l’API est démarrée.')
+    throw new ApiError(0, 'Connexion à l’API impossible. Vérifiez son URL, le réseau et les origines CORS autorisées.')
   }
 
   if (response.status === 401 && accessToken && !path.startsWith('/auth/login') && !path.startsWith('/auth/register')) {
@@ -103,7 +124,7 @@ export async function loginUser(email: string, password: string): Promise<User> 
     method: 'POST',
     body: JSON.stringify({ email, password }),
   })
-  accessToken = token.access_token
+  saveToken(token.access_token)
   try {
     return await request<User>('/auth/me')
   } catch (error) {

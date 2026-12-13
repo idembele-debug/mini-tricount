@@ -9,7 +9,11 @@ import type {
   User,
 } from '../types/index.ts'
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000').replace(/\/$/, '')
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim()
+const API_BASE_URL = (configuredApiUrl || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')).replace(/\/$/, '')
+if (!API_BASE_URL) {
+  throw new Error('VITE_API_URL doit être défini pour les builds de production.')
+}
 
 let accessToken: string | null = null
 try { accessToken = window.sessionStorage.getItem('mini-tricount-token') } catch { accessToken = null }

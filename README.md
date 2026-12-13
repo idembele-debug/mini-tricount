@@ -119,7 +119,7 @@ Remplacez `JWT_SECRET_KEY` par une chaîne aléatoire d’au moins 32 caractère
 
 `web/.env` :
 
-- `VITE_API_BASE_URL=http://localhost:8000`
+- `VITE_API_URL=http://127.0.0.1:8000` (en production, URL HTTPS de l'API Render)
 
 ### PostgreSQL
 
@@ -130,6 +130,13 @@ docker compose up -d
 Le compte de développement est `tricount_user` / `dev_local_password_123`, base `mini_tricount`, port `5432`. Ce mot de passe ne doit pas servir en production. Le fichier `backend/docker/init-test-db.sql` crée aussi la base `mini_tricount_test` sur un volume neuf.
 
 Au démarrage, l’API crée les tables manquantes. Si une table `groups` existait déjà sans colonne `currency`, cette colonne est ajoutée avec la valeur `MAD`.
+
+### Déploiement gratuit : Vercel + Render + Neon
+
+- Render : `render.yaml` configure l'API avec `rootDir: backend`, installation depuis `requirements.txt` et démarrage Uvicorn. Remplacez l'origine d'exemple de `CORS_ORIGINS` par l'URL exacte de votre site Vercel. Render génère `JWT_SECRET_KEY`.
+- Neon : utilisez l'URL PostgreSQL fournie. Le backend convertit `postgresql://` en pilote `psycopg` et ajoute `sslmode=require` sur une base distante si l'option n'est pas déjà présente.
+- Vercel : configurez `Root Directory: web`, `Build Command: npm run build`, `Output Directory: dist` et `VITE_API_URL=https://<votre-service>.onrender.com`. Avec `package-lock.json`, l'installation standard est `npm ci`.
+- Les fichiers `backend/.env.example` et `web/.env.example` documentent les variables locales sans secrets de production.
 
 ## Lancement
 

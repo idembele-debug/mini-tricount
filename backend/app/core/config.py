@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,6 +28,23 @@ class Settings(BaseSettings):
     def enforce_hs256(cls, value: str) -> str:
         if value != "HS256":
             raise ValueError("Seul l'algorithme HS256 est accepté.")
+        return value
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        value = value.strip()
+        if value.startswith("postgres://"):
+            value = "postgresql+psycopg://" + value.removeprefix("postgres://")
+        elif value.startswith("postgresql://"):
+            value = "postgresql+psycopg://" + value.removeprefix("postgresql://")
+
+        if value.startswith("postgresql+psycopg://"):
+            parts = urlsplit(value)
+            if parts.hostname and parts.hostname.lower() not in {"localhost", "127.0.0.1", "::1"}:
+                query = dict(parse_qsl(parts.query, keep_blank_values=True))
+                query.setdefault("sslmode", "require")
+                value = urlunsplit(parts._replace(query=urlencode(query)))
         return value
 
     @property
